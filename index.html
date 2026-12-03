@@ -264,7 +264,8 @@ function render(){
   const ok = /^https?:\/\//i.test(CREDIT_URL);
   const who = ok ? `<a href="${esc(CREDIT_URL)}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:none;font-weight:600">${esc(CREDIT_NAME)}</a>` : `<b style="color:var(--gold)">${esc(CREDIT_NAME)}</b>`;
   $("#ft").innerHTML = `<div class="sub">© ${new Date().getFullYear()} AAYE Community Super League</div><div class="sub" style="margin-top:4px">Built by ${who}</div>`;
-(async function init(){
+})();
+  (async function init(){
   if(!SUPABASE_URL || !SUPABASE_KEY){ sb = demoSb(); document.querySelector("header").insertAdjacentHTML("afterbegin",'<p class="sub" style="background:#d4a84b;color:#111;padding:6px;margin:0 0 10px;border-radius:8px">DEMO MODE · changes are not saved · Admin: tap “Admin” below, any email/password works</p>'); }
   else sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   user = (await sb.auth.getSession()).data.session?.user || null;
