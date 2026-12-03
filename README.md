@@ -1,2 +1,1 @@
-# aaye_community_superLeague
-A lightweight league website for football competitions: fixtures, live table, top scorers, assists, cards and player of the match, with a simple admin panel. Built with Supabase and deployed on Vercel.
+The AAYE Community Super League website is a fast, mobile-friendly home for the competition. Fans can follow fixtures and results, the league table, top scorers, assists, cards and Player of the Match awards, and open any match to see the goals and cards for each team. Each season keeps its own teams, fixtures and stats, so new competitions never affect old ones. Admins log in to register teams and squads, upload logos, set fixtures and enter results. Built by Tife.
