@@ -147,13 +147,15 @@ const byDay = ms => [...new Set(ms.map(m => m.matchday))].sort((a,b)=>a-b);
 
 const views = {
   home(){
-    const played = D.matches.filter(m => m.status==="played"); if(!played.length) return `<h2>Latest Results</h2><p class="msg">No results yet.</p>`;
-    const d = Math.max(...played.map(m => m.matchday));
-    return `<h2>Matchday ${d} Results</h2>` + played.filter(m => m.matchday===d).map(matchCard).join("");
+    const played = D.matches.filter(m => m.status==="played"); if(!played.length) return `<h2>Results</h2><p class="msg">No results yet.</p>`;
+    // every played match, newest matchday first
+    return `<h2>Results</h2>` + byDay(played).reverse().map(d => `<div class="mdh">Matchday ${d}</div>` + played.filter(m => m.matchday===d).map(matchCard).join("")).join("");
   },
   fixtures(){
+    const todo = D.matches.filter(m => m.status!=="played");
     if(!D.matches.length) return `<h2>Fixtures</h2><p class="msg">No fixtures yet.</p>`;
-    return `<h2>Fixtures</h2>` + byDay(D.matches).map(d => `<div class="mdh">Matchday ${d}</div>` + D.matches.filter(m => m.matchday===d).map(matchCard).join("")).join("");
+    if(!todo.length) return `<h2>Fixtures</h2><p class="msg">All matches have been played. See Results.</p>`;
+    return `<h2>Fixtures</h2>` + byDay(todo).map(d => `<div class="mdh">Matchday ${d}</div>` + todo.filter(m => m.matchday===d).map(matchCard).join("")).join("");
   },
   table(){
     const rows = standings().map((o,i) => `<tr><td>${i+1}</td><td><div class="tc">${logo(o.t)}${esc(o.t.name)}</div></td><td>${o.p}</td><td>${o.w}</td><td>${o.d}</td><td>${o.l}</td><td>${o.gf}</td><td>${o.ga}</td><td>${o.gd>0?"+":""}${o.gd}</td><td><span class="pts">${o.pts}</span></td></tr>`).join("");
