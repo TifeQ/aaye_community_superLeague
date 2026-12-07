@@ -63,8 +63,18 @@ async function load(){
   const teams = RAW.teams.filter(t => t.season_id===cur), tids = new Set(teams.map(t => t.id));
   const matches = (b.data||[]).filter(m => m.season_id===cur), mids = new Set(matches.map(m => m.id));
   D = {teams, matches, players:RAW.players.filter(p => tids.has(p.team_id)), goals:(c.data||[]).filter(g => mids.has(g.match_id)), cards:(e.data||[]).filter(x => mids.has(x.match_id))};
+  // Within each matchday, order matches by kick-off time (earliest first). No/unreadable time goes last, then by creation order.
+  D.matches = D.matches.map((m,i) => ({m,i,t:timeMins(m.kickoff)}))
+    .sort((x,y) => (x.m.matchday-y.m.matchday) || (x.t-y.t) || (x.i-y.i)).map(o => o.m);
   // Goals are the source of truth: any match with recorded goals shows the score they add up to and counts as played
   D.matches.forEach(m => { const c = calc(m); if(c.n){ m.home_score = c.h; m.away_score = c.a; m.status = "played"; } });
+}
+// "3:00 PM", "3pm", "15:00", "3.30 p.m." -> minutes after midnight (Infinity if there is no readable time)
+function timeMins(t){
+  const x = /(\d{1,2})(?:\s*[:.h]\s*(\d{2}))?\s*([ap])?\.?\s*m?\b/i.exec(String(t||"")); if(!x) return Infinity;
+  let h = +x[1], mi = +(x[2]||0); if(h>23 || mi>59) return Infinity;
+  if(x[3]){ h = h%12 + (/p/i.test(x[3]) ? 12 : 0); }
+  return h*60+mi;
 }
 // Score from goals. An own goal counts for the opposing team of the player who scored it.
 function calc(m){
@@ -165,7 +175,7 @@ window.A = {
   tab(t){ tab=t; render(); },
   async addTeam(e){ if(!cur) { e.preventDefault(); return alert("Create a season first"); } const f=F(e), file=f.logo.files[0]; const url = file ? await upload(file) : null; done((await sb.from("teams").insert({name:f.team.value.trim(),logo_url:url,season_id:cur})).error); },
   async setLogo(id,inp){ const url = await upload(inp.files[0]); if(url) done((await sb.from("teams").update({logo_url:url}).eq("id",id)).error); },
-  async delTeam(id){ if(confirm("Delete team and all its matches?")) done((await sb.from("teams").delete().eq("id",id)).error); },
+  async delTeam(id){ const n=D.matches.filter(m=>m.home_id===id||m.away_id===id).length; if(confirm(`Delete ${T(id).name}? This will PERMANENTLY delete its ${n} fixture${n===1?"":"s"}, plus their goals and cards. To change the logo, use the file picker next to the team instead.`)) done((await sb.from("teams").delete().eq("id",id)).error); },
   async addMatch(e){ const f=F(e); if(f.home.value===f.away.value) return alert("Pick two different teams");
     done((await sb.from("matches").insert({season_id:cur,matchday:+f.md.value,home_id:f.home.value,away_id:f.away.value,kickoff:f.ko.value,fulltime:f.ft.value})).error); },
   async saveMatch(id){ const g = k => document.getElementById(k+id);
