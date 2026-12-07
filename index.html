@@ -63,6 +63,26 @@ async function load(){
   const teams = RAW.teams.filter(t => t.season_id===cur), tids = new Set(teams.map(t => t.id));
   const matches = (b.data||[]).filter(m => m.season_id===cur), mids = new Set(matches.map(m => m.id));
   D = {teams, matches, players:RAW.players.filter(p => tids.has(p.team_id)), goals:(c.data||[]).filter(g => mids.has(g.match_id)), cards:(e.data||[]).filter(x => mids.has(x.match_id))};
+  // Goals are the source of truth: any match with recorded goals shows the score they add up to and counts as played
+  D.matches.forEach(m => { const c = calc(m); if(c.n){ m.home_score = c.h; m.away_score = c.a; m.status = "played"; } });
+}
+// Score from goals. An own goal counts for the opposing team of the player who scored it.
+function calc(m){
+  let h = 0, a = 0, n = 0;
+  D.goals.filter(g => g.match_id===m.id).forEach(g => {
+    n++;
+    let credit = g.team_id;
+    if(g.own_goal){ const pt = P(g.player_id).team_id; if(pt===m.home_id) credit = m.away_id; else if(pt===m.away_id) credit = m.home_id; }
+    credit===m.home_id ? h++ : a++;
+  });
+  return {h,a,n};
+}
+// Save the goal-based score back to the match row so the database matches what the site shows
+async function syncScore(id){
+  const m = D.matches.find(x => x.id===id); if(!m) return null;
+  const c = calc(m);
+  const patch = c.n ? {home_score:c.h, away_score:c.a, status:"played"} : {home_score:0, away_score:0};
+  return (await sb.from("matches").update(patch).eq("id",id)).error;
 }
 function standings(){
   const r = {}; D.teams.forEach(t => r[t.id] = {t,p:0,w:0,d:0,l:0,gf:0,ga:0});
@@ -153,7 +173,9 @@ window.A = {
   async delMatch(id){ if(confirm("Delete this match?")) done((await sb.from("matches").delete().eq("id",id)).error); },
   pickMatch(v){ gm=v; render(); },
   async addGoal(e){ const f=F(e);
-    done((await sb.from("goals").insert({match_id:gm,team_id:f.team.value,player_id:f.player.value,assist_id:f.assist.value||null,minute:f.min.value?+f.min.value:null,own_goal:f.og.checked})).error); },
+    const r = await sb.from("goals").insert({match_id:gm,team_id:f.team.value,player_id:f.player.value,assist_id:f.assist.value||null,minute:f.min.value?+f.min.value:null,own_goal:f.og.checked});
+    if(r.error) alert(r.error.message);
+    await load(); const er = await syncScore(gm); if(er) alert(er.message); await load(); render(); },
   async addPlayer(e,tid,role){ const f=F(e), name=f.pname.value.trim().replace(/\s+/g," ");
     const mine=D.players.filter(p=>p.team_id===tid);
     if(role==="player"&&mine.filter(p=>p.role==="player").length>=10) return alert("Max 10 players per team");
@@ -173,7 +195,8 @@ window.A = {
   async addCard(e){ const f=F(e), p=P(f.player.value); done((await sb.from("cards").insert({match_id:gm,team_id:p.team_id,player_id:p.id,type:f.type.value,minute:f.min.value?+f.min.value:null})).error); },
   async delCard(id){ done((await sb.from("cards").delete().eq("id",id)).error); },
   async setMotm(v){ done((await sb.from("matches").update({motm_id:v||null}).eq("id",gm)).error); },
-  async delGoal(id){ done((await sb.from("goals").delete().eq("id",id)).error); },
+  async delGoal(id){ const r = await sb.from("goals").delete().eq("id",id); if(r.error) alert(r.error.message);
+    await load(); const er = await syncScore(gm); if(er) alert(er.message); await load(); render(); },
 };
 function roster(t){
   const ps=D.players.filter(p=>p.team_id===t.id&&p.role==="player"), co=D.players.find(p=>p.team_id===t.id&&p.role==="coach");
