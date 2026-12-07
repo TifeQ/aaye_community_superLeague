@@ -45,6 +45,24 @@ const CREDIT_URL  = "https://tifeblaze-portfolio.vercel.app/";      // paste you
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let sb, D = {teams:[],matches:[],goals:[],players:[],cards:[]}, user = null, tab = "teams", gm = "", S = [], cur = "", RAW = {teams:[],players:[]};
+// Remember which admin tab / match you were on, and keep unsaved form entries, so leaving the page never loses work
+try{ const u = JSON.parse(localStorage.getItem("aaye_ui")||"{}"); if(u.tab) tab = u.tab; if(u.gm) gm = u.gm; }catch(_){}
+let drafts = {}; try{ drafts = JSON.parse(localStorage.getItem("aaye_drafts")||"{}"); }catch(_){}
+const saveDrafts = () => { try{ localStorage.setItem("aaye_drafts", JSON.stringify(drafts)); }catch(_){} };
+const inAdmin = () => /^#\/?admin/.test(location.hash);
+const dKey = el => { const id = el.id || el.name; if(!id) return null; const f = el.closest("form"); return `${cur}|${tab}|${gm}|${f ? (f.getAttribute("onsubmit")||"") : ""}|${id}`; };
+function trackDraft(e){
+  const el = e.target; if(!inAdmin() || !el.closest || !el.closest("#app") || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.type==="password" || el.type==="file") return;
+  const k = dKey(el); if(!k) return; drafts[k] = el.type==="checkbox" ? el.checked : el.value; saveDrafts();
+}
+document.addEventListener("input", trackDraft, true); document.addEventListener("change", trackDraft, true);
+document.addEventListener("submit", e => { const sc = e.target.getAttribute && e.target.getAttribute("onsubmit"); if(!sc) return; for(const k in drafts) if(k.includes(`|${sc}|`)) delete drafts[k]; saveDrafts(); }, true);
+function restoreDrafts(){
+  document.querySelectorAll("#app input, #app select, #app textarea").forEach(el => {
+    if(el.type==="password" || el.type==="file") return; const k = dKey(el); if(!k || !(k in drafts)) return;
+    if(el.type==="checkbox") el.checked = !!drafts[k]; else el.value = drafts[k];
+  });
+}
 const T = id => D.teams.find(t => t.id === id) || {name:"?"};
 const P = id => D.players.find(p => p.id === id) || {name:"?"};
 const logo = t => t.logo_url ? `<img src="${esc(t.logo_url)}" alt="" loading="lazy">` : `<span class="ph">${esc((t.name||"?")[0])}</span>`;
@@ -174,11 +192,14 @@ window.A = {
   logout(){ sb.auth.signOut(); },
   tab(t){ tab=t; render(); },
   async addTeam(e){ if(!cur) { e.preventDefault(); return alert("Create a season first"); } const f=F(e), file=f.logo.files[0]; const url = file ? await upload(file) : null; done((await sb.from("teams").insert({name:f.team.value.trim(),logo_url:url,season_id:cur})).error); },
+  async renameTeam(id){ const n = prompt("New team name", T(id).name); if(!n || !n.trim()) return; const name = n.trim().replace(/\s+/g," ");
+    if(D.teams.some(t => t.id!==id && t.name.toLowerCase()===name.toLowerCase())) return alert("Another team already has that name");
+    done((await sb.from("teams").update({name}).eq("id",id)).error); },
   async setLogo(id,inp){ const url = await upload(inp.files[0]); if(url) done((await sb.from("teams").update({logo_url:url}).eq("id",id)).error); },
   async delTeam(id){ const n=D.matches.filter(m=>m.home_id===id||m.away_id===id).length; if(confirm(`Delete ${T(id).name}? This will PERMANENTLY delete its ${n} fixture${n===1?"":"s"}, plus their goals and cards. To change the logo, use the file picker next to the team instead.`)) done((await sb.from("teams").delete().eq("id",id)).error); },
   async addMatch(e){ const f=F(e); if(f.home.value===f.away.value) return alert("Pick two different teams");
     done((await sb.from("matches").insert({season_id:cur,matchday:+f.md.value,home_id:f.home.value,away_id:f.away.value,kickoff:f.ko.value,fulltime:f.ft.value})).error); },
-  async saveMatch(id){ const g = k => document.getElementById(k+id);
+  async saveMatch(id){ const g = k => document.getElementById(k+id); for(const k in drafts) if(k.endsWith(id)) delete drafts[k]; saveDrafts();
     done((await sb.from("matches").update({home_score:+g("h").value,away_score:+g("a").value,status:g("s").value,kickoff:g("k").value,fulltime:g("f").value}).eq("id",id)).error); },
   async delMatch(id){ if(confirm("Delete this match?")) done((await sb.from("matches").delete().eq("id",id)).error); },
   pickMatch(v){ gm=v; render(); },
@@ -222,7 +243,7 @@ function admin(){
   if(tab==="seasons") body = `<form onsubmit="A.addSeason(event)"><input name="sname" placeholder="e.g. 2027 or April 2027 Cup" required><select name="copy"><option value="">Start empty</option>${S.map(x => `<option value="${x.id}">Copy teams &amp; squads from ${esc(x.name)}</option>`).join("")}</select><button>Create season</button></form><p class="sub">Each season has its own teams, fixtures, table, scorers, cards and awards. Nothing carries over except what you choose to copy.</p>` +
     S.map(x => `<div class="card fl"><b>${esc(x.name)}</b>${x.id===cur?'<span class="sub">(selected)</span>':""}<button class="x" style="margin-left:auto" onclick="A.delSeason('${x.id}')">Delete</button></div>`).join("");
   if(tab==="teams") body = `<form onsubmit="A.addTeam(event)"><input name="team" placeholder="Team name" required><input name="logo" type="file" accept="image/*"><button>Add team</button></form>` +
-    D.teams.map(t => `<div class="fl card">${logo(t)}<b>${esc(t.name)}</b><input type="file" accept="image/*" onchange="A.setLogo('${t.id}',this)" style="max-width:170px"><button class="x" onclick="A.delTeam('${t.id}')">Delete</button>${roster(t)}</div>`).join("");
+    D.teams.map(t => `<div class="fl card">${logo(t)}<b>${esc(t.name)}</b><button onclick="A.renameTeam('${t.id}')">✎ Rename</button><input type="file" accept="image/*" onchange="A.setLogo('${t.id}',this)" style="max-width:170px"><button class="x" onclick="A.delTeam('${t.id}')">Delete</button>${roster(t)}</div>`).join("");
   if(tab==="fixtures") body = `<form onsubmit="A.addMatch(event)"><input name="md" type="number" min="1" placeholder="MD" required><select name="home">${opts(D.teams)}</select><select name="away">${opts(D.teams)}</select><input name="ko" placeholder="Kick-off 3:00 PM"><input name="ft" placeholder="Full-time 4:07 PM"><button>Add fixture</button></form>` +
     D.matches.map(m => `<div class="card"><b>${esc(mLabel(m))}</b><div class="fl" style="margin-top:8px"><input id="h${m.id}" type="number" min="0" value="${m.home_score||0}"> - <input id="a${m.id}" type="number" min="0" value="${m.away_score||0}">
     <select id="s${m.id}"><option value="scheduled" ${m.status==="scheduled"?"selected":""}>Scheduled</option><option value="played" ${m.status==="played"?"selected":""}>Played</option></select>
@@ -291,7 +312,10 @@ function render(){
   const r = (location.hash.replace(/^#\/?/,"") || "");
   $("#nav").innerHTML = NAV.map(([k,l]) => `<a href="#${k}" class="${r===k?"on":""}">${l}</a>`).join("");
   $("#sb").innerHTML = S.length ? `<select onchange="A.season(this.value)">${S.map(x => `<option value="${x.id}" ${x.id===cur?"selected":""}>${esc(x.name)}</option>`).join("")}</select>` : "";
+  const y = window.scrollY;
   $("#app").innerHTML = r==="admin" ? admin() : r.startsWith("match-") ? matchView(r.slice(6)) : (views[r||"home"] || views.home)();
+  if(r==="admin"){ if(user) restoreDrafts(); window.scrollTo(0,y); }
+  try{ localStorage.setItem("aaye_ui", JSON.stringify({tab,gm})); }catch(_){}
 }
 (function footer(){
   const ok = /^https?:\/\//i.test(CREDIT_URL);
@@ -302,7 +326,8 @@ function render(){
   if(!SUPABASE_URL || !SUPABASE_KEY){ sb = demoSb(); document.querySelector("header").insertAdjacentHTML("afterbegin",'<p class="sub" style="background:#d4a84b;color:#111;padding:6px;margin:0 0 10px;border-radius:8px">DEMO MODE · changes are not saved · Admin: tap “Admin” below, any email/password works</p>'); }
   else sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   user = (await sb.auth.getSession()).data.session?.user || null;
-  sb.auth.onAuthStateChange((_, s) => { user = s?.user || null; render(); });
+  sb.auth.onAuthStateChange((_, s) => { const u = s?.user || null, id = x => x ? (x.id || x.email || "x") : null;
+    const changed = id(u) !== id(user); user = u; if(changed) render(); });  // token refreshes when you return to the tab must NOT rebuild the page
   addEventListener("hashchange", render);
   await load(); render();
 })();
